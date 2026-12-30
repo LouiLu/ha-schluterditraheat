@@ -51,6 +51,12 @@ class SchluterRefreshButton(SchluterEntity, ButtonEntity):
         coalesces rapid repeat presses, so holding down the button cannot turn
         into a burst of API calls. The coordinator refreshes every device in
         one pass, so pressing this on any thermostat updates them all.
+
+        Heating schedules are re-read too, coalesced over a longer window
+        because they take seven requests per thermostat, and in the background
+        so the press isn't held up. They come second so that a limit the poll
+        runs into stops them.
         """
         _LOGGER.debug("Manual refresh requested for device %s", self._device_id)
         await self.coordinator.async_request_refresh()
+        self.coordinator.schedules.async_refresh_in_background()

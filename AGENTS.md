@@ -73,13 +73,16 @@ account's session limit and API rate limits. Avoid restart loops.
 | `config_flow.py` | User, reauth and reconfigure steps (email/password) |
 | `entity.py` | `SchluterEntity` (thermostat device) and `SchluterLocationEntity` (location service device) bases: coordinator wiring, availability, shared `device_info` |
 | `climate.py` | Thermostat entity: HVAC modes, Away and Frost protection presets, setpoint range from the device, optimistic writes |
-| `sensor.py` | Temperature, heating output %, power (W), Wi-Fi signal (dBm), location electricity price |
+| `sensor.py` | Temperature, heating output %, power (W), Wi-Fi signal (dBm), next schedule change and its temperature, location electricity price |
+| `calendar.py` | Read-only calendar of the weekly heating schedule |
 | `binary_sensor.py` | GFCI and fault-code problem sensors |
 | `switch.py` | Early start configuration switch |
 | `select.py` | Location Home/Away (occupancy); Backlight and Keypad thermostat settings |
 | `number.py` | Away setpoint (`roomSetpointAway`) |
 | `button.py` | Refresh button that forces an immediate poll |
 | `energy.py` | Imports consumption into long-term statistics (hourly, plus a daily backfill on first import) |
+| `schedule.py` | Weekly schedule model, defensive parser, and dated setpoints (time zone, DST and week wraparound) |
+| `schedule_coordinator.py` | `SchluterScheduleCoordinator`: reads schedules every 6 hours and on Refresh, apart from the thermostat poll |
 | `diagnostics.py` | Redacted diagnostics download with a health analysis (issues and recommendations) |
 | `issues.py` | Repairs issue for the account's session cap |
 | `stats.py` | Diagnostics-only counters kept by the API client, coordinator and energy import |
@@ -95,6 +98,9 @@ device metadata with per-poll attributes. Each entity reads its own
 - The coordinator lives in `entry.runtime_data`, typed as
   `SchluterConfigEntry`; never store state in `hass.data`.
 - Pass `config_entry=` to the coordinator.
+- Schedules are read-only. They have their own coordinator
+  (`coordinator.schedules`), which never logs in or asks for reauth, so a
+  schedule problem can't affect the thermostat entities.
 - Entities subclass `SchluterEntity` (`entity.py`), which owns
   `device_info` and availability.
 - `ConfigEntryNotReady` for transient setup failures (network, rate
@@ -142,7 +148,9 @@ device metadata with per-poll attributes. Each entity reads its own
 - Read-only extras: `GET /device/{id}/consumption/{hourly|daily|monthly}`
   (rolling windows of ~2 days / ~1 month / months; date parameters are
   ignored), `GET /device/{id}/schedule?day=monday` (full lowercase day
-  names; 8 periods of `{time, value, type}`), location `kwhCost`, and
+  names; 8 periods of `{time, value, type}`; the encoding of `time`, the
+  meaning of `type`, the look of unused periods and any wrapper object are
+  unconfirmed, see `schedule.py`), location `kwhCost`, and
   `errorCodeSet1` (`{"raw": n}`, 0 = no fault). An RS1 reports 31
   attributes in total; there is no outdoor temperature or humidity.
 - Error codes seen: `SVCINVREQ` (unknown endpoint), `VALMISDATA` /

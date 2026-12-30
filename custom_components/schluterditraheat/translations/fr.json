@@ -59,6 +59,11 @@
         "name": "Actualiser"
       }
     },
+    "calendar": {
+      "heating_schedule": {
+        "name": "Horaire de chauffage"
+      }
+    },
     "number": {
       "away_setpoint": {
         "name": "Consigne en absence"
@@ -94,6 +99,12 @@
       },
       "power": {
         "name": "Puissance"
+      },
+      "next_schedule_change": {
+        "name": "Prochain changement programmé"
+      },
+      "next_scheduled_temperature": {
+        "name": "Prochaine température programmée"
       },
       "wifi_signal": {
         "name": "Signal Wi-Fi"

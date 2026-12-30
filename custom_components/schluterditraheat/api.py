@@ -11,7 +11,7 @@ from typing import Any
 
 import aiohttp
 
-from .const import API_BASE_URL, API_TIMEOUT
+from .const import API_BASE_URL, API_TIMEOUT, WEEKDAYS
 from .stats import ApiStats
 
 _LOGGER = logging.getLogger(__name__)
@@ -458,6 +458,23 @@ class SchluterApi:
         """Set every thermostat at a location to 'home' or 'away'."""
         await self._request("POST", f"/location/{location_id}/mode", json={"mode": mode})
         _LOGGER.debug("Set location %s mode to %s", location_id, mode)
+
+    async def get_device_schedule(self, device_id: int) -> dict[str, Any]:
+        """Read a device's weekly heating schedule, as returned for each weekday.
+
+        One request per day, in turn; the first failure stops the rest. The
+        responses are left unparsed (see schedule.py) because their exact shape
+        isn't confirmed. An expired session is not renewed from here: the
+        thermostat poll does that within minutes, so reading schedules can
+        never open a session of its own.
+        """
+        week: dict[str, Any] = {}
+        for day in WEEKDAYS:
+            week[day] = await self._request(
+                "GET", f"/device/{device_id}/schedule?day={day}", _retry_auth=False
+            )
+        _LOGGER.debug("Raw schedule for device %s: %s", device_id, week)
+        return week
 
     async def get_static_data(self) -> dict[int, dict[str, Any]]:
         """Get static metadata for all devices.

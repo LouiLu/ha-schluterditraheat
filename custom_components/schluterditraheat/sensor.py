@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
+from typing import Any
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -17,11 +19,15 @@ from homeassistant.const import (
     UnitOfPower,
     UnitOfTemperature,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.event import async_track_point_in_time
+from homeassistant.util import dt as dt_util
 
 from . import SchluterConfigEntry, SchluterDataUpdateCoordinator
-from .entity import SchluterEntity, SchluterLocationEntity
+from .const import ATTR_SCHEDULE, ATTR_SCHEDULE_UPDATED
+from .entity import SchluterEntity, SchluterLocationEntity, SchluterScheduleEntity
+from .schedule import ScheduledSetpoint, next_change
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -39,6 +45,8 @@ async def async_setup_entry(
         entities.append(SchluterHeatingOutputSensor(coordinator, device_id))
         entities.append(SchluterPowerSensor(coordinator, device_id))
         entities.append(SchluterTemperatureSensor(coordinator, device_id))
+        entities.append(SchluterNextScheduleChangeSensor(coordinator, device_id))
+        entities.append(SchluterNextScheduledTemperatureSensor(coordinator, device_id))
 
         # Only create the Wi-Fi sensor for devices that actually report a
         # signal, rather than leaving everyone else with a permanently unknown
@@ -169,6 +177,115 @@ class SchluterPowerSensor(SchluterEntity, SensorEntity):
         load_watt = thermostat.get("load_watt") or 0
         heating_percent = thermostat.get("heating_percent") or 0
         return float(load_watt) if heating_percent > 0 else 0.0
+
+
+class SchluterScheduleSensor(SchluterScheduleEntity, SensorEntity):
+    """Base for sensors about the schedule's next change of setpoint.
+
+    They show the schedule whatever the thermostat's mode; only Auto follows it.
+    """
+
+    _unsub_change: CALLBACK_TYPE | None = None
+
+    async def async_added_to_hass(self) -> None:
+        """Move on to the following change as soon as each one takes effect."""
+        await super().async_added_to_hass()
+        self.async_on_remove(self._cancel_change_timer)
+        self._track_next_change()
+
+    @callback
+    def _handle_schedule_update(self) -> None:
+        """Handle newly read schedules, whose next change may be another one."""
+        super()._handle_schedule_update()
+        self._track_next_change()
+
+    @callback
+    def _handle_change(self, _now: datetime) -> None:
+        """Handle a scheduled change taking effect."""
+        self._unsub_change = None
+        self.async_write_ha_state()
+        self._track_next_change()
+
+    @callback
+    def _track_next_change(self) -> None:
+        self._cancel_change_timer()
+        if (change := self._next_change) is not None:
+            self._unsub_change = async_track_point_in_time(
+                self.hass, self._handle_change, change.start
+            )
+
+    @callback
+    def _cancel_change_timer(self) -> None:
+        if self._unsub_change is not None:
+            self._unsub_change()
+            self._unsub_change = None
+
+    @property
+    def _next_change(self) -> ScheduledSetpoint | None:
+        schedule = self._schedule
+        return None if schedule is None else next_change(schedule.week, dt_util.utcnow())
+
+
+class SchluterNextScheduleChangeSensor(SchluterScheduleSensor):
+    """When the schedule next changes the setpoint, with the whole week as an attribute.
+
+    The attributes are for dashboards. They hardly ever change, so they are kept
+    out of the recorder rather than stored again with every state.
+    """
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_translation_key = "next_schedule_change"
+    _unrecorded_attributes = frozenset({ATTR_SCHEDULE, ATTR_SCHEDULE_UPDATED})
+
+    def __init__(self, coordinator: SchluterDataUpdateCoordinator, device_id: int) -> None:
+        """Initialize the next change sensor."""
+        super().__init__(coordinator, device_id)
+        self._attr_unique_id = f"{self._identifier}_next_schedule_change"
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the time of the next change."""
+        change = self._next_change
+        return None if change is None else change.start
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the week's periods by day, and when they were read from the cloud."""
+        if (schedule := self._schedule) is None:
+            return None
+        return {
+            ATTR_SCHEDULE: {
+                day: [
+                    {
+                        "time": period.start.isoformat("minutes"),
+                        "temperature": self._display_temperature(period.temperature),
+                    }
+                    for period in periods
+                ]
+                for day, periods in schedule.week.days.items()
+            },
+            ATTR_SCHEDULE_UPDATED: schedule.fetched_at.isoformat(),
+        }
+
+
+class SchluterNextScheduledTemperatureSensor(SchluterScheduleSensor):
+    """The setpoint the schedule changes to next."""
+
+    _attr_device_class = SensorDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_suggested_display_precision = 1
+    _attr_translation_key = "next_scheduled_temperature"
+
+    def __init__(self, coordinator: SchluterDataUpdateCoordinator, device_id: int) -> None:
+        """Initialize the next scheduled temperature sensor."""
+        super().__init__(coordinator, device_id)
+        self._attr_unique_id = f"{self._identifier}_next_scheduled_temperature"
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the upcoming setpoint in Celsius."""
+        change = self._next_change
+        return None if change is None else change.temperature
 
 
 class SchluterElectricityPriceSensor(SchluterLocationEntity, SensorEntity):

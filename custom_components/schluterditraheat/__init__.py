@@ -46,6 +46,7 @@ from .const import (
 )
 from .energy import async_update_energy_statistics
 from .issues import async_clear_session_limit, async_raise_session_limit
+from .schedule_coordinator import SchluterScheduleCoordinator
 from .stats import EnergyStats, PollStats
 
 
@@ -61,6 +62,7 @@ _LOGGER = logging.getLogger(__name__)
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.CALENDAR,
     Platform.CLIMATE,
     Platform.NUMBER,
     Platform.SELECT,
@@ -180,6 +182,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: SchluterConfigEntry) -> 
         async_track_time_interval(hass, _async_update_energy, ENERGY_UPDATE_INTERVAL)
     )
 
+    # In the background: setup neither waits for the schedules nor depends on them
+    entry.async_create_background_task(
+        hass, coordinator.schedules.async_refresh(), "schluter_schedule_initial_fetch"
+    )
+
     # Home Assistant does not unload config entries when it stops, so end the
     # session on shutdown as well as on unload.
     async def _async_logout_on_stop(_event: Event) -> None:
@@ -249,6 +256,8 @@ class SchluterDataUpdateCoordinator(DataUpdateCoordinator[dict[int, dict[str, An
         # Diagnostics-only history; see stats.py.
         self.poll_stats = PollStats()
         self.energy_stats = EnergyStats()
+        # Weekly heating schedules, on their own slower timer
+        self.schedules = SchluterScheduleCoordinator(hass, self, config_entry)
         # Whether this coordinator raised the session-limit repair issue
         self._session_limit_raised = False
 
@@ -279,6 +288,16 @@ class SchluterDataUpdateCoordinator(DataUpdateCoordinator[dict[int, dict[str, An
             "Rate limited by Schluter API, backing off to %s",
             self._backoff_interval,
         )
+
+    @property
+    def requests_paused(self) -> bool:
+        """True while a rate limit, the daily cap or a low budget is holding polls back."""
+        return self._backoff_interval is not None or self._throttle_interval is not None
+
+    def note_rate_limit(self) -> None:
+        """Back off after another API caller on this config entry was rate limited."""
+        self._apply_rate_limit_backoff()
+        self._recompute_interval()
 
     def _clear_backoff(self) -> None:
         """Clear any explicit backoff after a successful response."""

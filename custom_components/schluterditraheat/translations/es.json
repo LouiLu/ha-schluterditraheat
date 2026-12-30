@@ -59,6 +59,11 @@
         "name": "Actualizar"
       }
     },
+    "calendar": {
+      "heating_schedule": {
+        "name": "Programación de calefacción"
+      }
+    },
     "number": {
       "away_setpoint": {
         "name": "Consigna fuera de casa"
@@ -94,6 +99,12 @@
       },
       "power": {
         "name": "Potencia"
+      },
+      "next_schedule_change": {
+        "name": "Próximo cambio programado"
+      },
+      "next_scheduled_temperature": {
+        "name": "Próxima temperatura programada"
       },
       "wifi_signal": {
         "name": "Señal Wi-Fi"

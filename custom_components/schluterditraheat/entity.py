@@ -4,11 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
+from homeassistant.const import UnitOfTemperature
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.util.unit_conversion import TemperatureConverter
 
 from . import SchluterDataUpdateCoordinator
 from .const import DEFAULT_MANUFACTURER, DEFAULT_MODEL, DOMAIN
+from .schedule_coordinator import DeviceSchedule
 
 
 def resolve_model(thermostat: dict[str, Any]) -> str:
@@ -79,6 +83,37 @@ class SchluterEntity(CoordinatorEntity[SchluterDataUpdateCoordinator]):
             serial_number=self._identifier,
             **versions,
         )
+
+
+class SchluterScheduleEntity(SchluterEntity):
+    """Base for entities showing a thermostat's weekly heating schedule.
+
+    Available whenever the thermostat is, so a schedule that can't be read
+    shows as unknown rather than as a thermostat problem.
+    """
+
+    async def async_added_to_hass(self) -> None:
+        """Follow the schedule coordinator as well as the thermostat poll."""
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            self.coordinator.schedules.async_add_listener(self._handle_schedule_update)
+        )
+
+    @callback
+    def _handle_schedule_update(self) -> None:
+        """Handle newly read schedules."""
+        self.async_write_ha_state()
+
+    @property
+    def _schedule(self) -> DeviceSchedule | None:
+        """This thermostat's schedule, or None when unread or not understood."""
+        schedule = (self.coordinator.schedules.data_or_none or {}).get(self._device_id)
+        return schedule if schedule is not None and schedule.week.is_readable else None
+
+    def _display_temperature(self, celsius: float) -> float:
+        """A scheduled temperature in Home Assistant's unit, for text and attributes."""
+        unit = self.hass.config.units.temperature_unit
+        return round(TemperatureConverter.convert(celsius, UnitOfTemperature.CELSIUS, unit), 1)
 
 
 class SchluterLocationEntity(CoordinatorEntity[SchluterDataUpdateCoordinator]):

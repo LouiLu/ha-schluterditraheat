@@ -65,6 +65,9 @@ EXPECTED_ENTITIES = {
     "select.foyer_backlight": "a1b2c3d4e5f60718_backlight",
     "select.foyer_keypad": "a1b2c3d4e5f60718_keypad",
     "number.foyer_away_setpoint": "a1b2c3d4e5f60718_away_setpoint",
+    "calendar.foyer_heating_schedule": "a1b2c3d4e5f60718_heating_schedule",
+    "sensor.foyer_next_schedule_change": "a1b2c3d4e5f60718_next_schedule_change",
+    "sensor.foyer_next_scheduled_temperature": "a1b2c3d4e5f60718_next_scheduled_temperature",
 }
 
 

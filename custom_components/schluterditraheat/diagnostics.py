@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from homeassistant.components.diagnostics import async_redact_data
+from homeassistant.components.diagnostics import REDACTED, async_redact_data
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
 from homeassistant.core import HomeAssistant
@@ -13,10 +13,14 @@ from homeassistant.core import HomeAssistant
 from . import SchluterConfigEntry, SchluterDataUpdateCoordinator
 from .const import DOMAIN, RATE_LIMIT_REMAINING_FLOOR, SCAN_INTERVAL
 from .energy import statistic_id_for
+from .stats import describe_error
 
 TO_REDACT_ENTRY = {CONF_USERNAME, CONF_PASSWORD, "title", "unique_id"}
 # location_name is user-entered and is often a street address.
 TO_REDACT_DEVICE = {"location_name"}
+# The schedule response's exact shape isn't confirmed, so its raw copy works the
+# other way round: only values under these keys are shown.
+SCHEDULE_KEYS_SHOWN = {"time", "value", "type", "hour", "minute"}
 
 # Wi-Fi levels, in dBm, below which a thermostat is likely to drop off the cloud.
 WIFI_WEAK_DBM = -75
@@ -30,6 +34,17 @@ def _mask(identifier: str | None) -> str | None:
     if not identifier:
         return identifier
     return f"{identifier[:4]}…" if len(identifier) > 4 else "…"
+
+
+def _redact_unknown(data: Any, key: str | None = None) -> Any:
+    """Keep a response's structure, but only the values known to be harmless."""
+    if isinstance(data, dict):
+        return {k: _redact_unknown(v, k) for k, v in data.items()}
+    if isinstance(data, list):
+        return [_redact_unknown(item, key) for item in data]
+    if data is None or isinstance(data, bool) or key in SCHEDULE_KEYS_SHOWN:
+        return data
+    return f"{REDACTED} ({type(data).__name__})"
 
 
 def _seconds(interval: timedelta | None) -> float | None:
@@ -68,6 +83,7 @@ async def async_get_config_entry_diagnostics(
     diagnostics["coordinator"] = _coordinator_diagnostics(coordinator)
     diagnostics["devices"] = _device_diagnostics(coordinator)
     diagnostics["energy"] = _energy_diagnostics(coordinator)
+    diagnostics["schedules"] = _schedule_diagnostics(coordinator)
     diagnostics["analysis"] = _analyze(coordinator)
     return diagnostics
 
@@ -131,6 +147,32 @@ def _energy_diagnostics(coordinator: SchluterDataUpdateCoordinator) -> dict[str,
         for stat_id, rows in energy["rows_imported_last_run"].items()
     }
     return energy
+
+
+def _schedule_diagnostics(coordinator: SchluterDataUpdateCoordinator) -> dict[str, Any]:
+    """How each schedule was read, next to the raw response it was read from."""
+    schedules = coordinator.schedules
+    return {
+        "update_interval_seconds": _seconds(schedules.update_interval),
+        "last_update_success": schedules.last_update_success,
+        **schedules.stats.as_dict(),
+        "devices": {
+            str(device_id): {
+                "fetched_at": schedule.fetched_at.isoformat(),
+                "readable": schedule.week.is_readable,
+                "unreadable_days": list(schedule.week.unreadable_days),
+                "unused_periods": schedule.week.unused,
+                "duplicate_periods": schedule.week.duplicates,
+                "unrecognized_periods": schedule.week.unrecognized,
+                "parsed": {
+                    day: [f"{p.start:%H:%M} {p.temperature:g} °C" for p in periods]
+                    for day, periods in schedule.week.days.items()
+                },
+                "raw": _redact_unknown(schedule.raw),
+            }
+            for device_id, schedule in (schedules.data_or_none or {}).items()
+        },
+    }
 
 
 def _analyze(coordinator: SchluterDataUpdateCoordinator) -> dict[str, Any]:
@@ -206,6 +248,23 @@ def _analyze(coordinator: SchluterDataUpdateCoordinator) -> dict[str, Any]:
             "The last energy import reported an error "
             f"({coordinator.energy_stats.last_error['type']})."
         )
+
+    schedules = coordinator.schedules
+    if schedules.last_exception is not None and not (
+        schedules.last_update_success or coordinator.requests_paused
+    ):
+        issues.append(
+            "The last heating schedule read failed "
+            f"({describe_error(schedules.last_exception)['type']}); "
+            "showing the last one read, if any."
+        )
+    for device_id, schedule in (schedules.data_or_none or {}).items():
+        if schedule.week.unrecognized or not schedule.week.is_readable:
+            issues.append(f"Device {device_id}: part of the heating schedule wasn't understood.")
+            recommendations.append(
+                "Compare schedules.devices in this file with the Schluter app, and report "
+                "the difference so the schedule format can be supported."
+            )
 
     if not coordinator.last_update_success:
         health = "failing"

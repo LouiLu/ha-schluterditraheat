@@ -1,0 +1,10 @@
+[
+  {"time": "06:30", "value": 24, "type": "wake"},
+  {"time": "08:30", "value": 19.5, "type": "leave"},
+  {"time": "17:00", "value": 23, "type": "return"},
+  {"time": "22:00", "value": 18, "type": "sleep"},
+  {"time": null, "value": null, "type": null},
+  {"time": null, "value": null, "type": null},
+  {"time": null, "value": null, "type": null},
+  {"time": null, "value": null, "type": null}
+]

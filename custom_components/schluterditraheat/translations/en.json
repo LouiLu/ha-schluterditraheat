@@ -59,6 +59,11 @@
         "name": "Refresh"
       }
     },
+    "calendar": {
+      "heating_schedule": {
+        "name": "Heating schedule"
+      }
+    },
     "number": {
       "away_setpoint": {
         "name": "Away setpoint"
@@ -94,6 +99,12 @@
       },
       "power": {
         "name": "Power"
+      },
+      "next_schedule_change": {
+        "name": "Next schedule change"
+      },
+      "next_scheduled_temperature": {
+        "name": "Next scheduled temperature"
       },
       "wifi_signal": {
         "name": "Wi-Fi Signal"

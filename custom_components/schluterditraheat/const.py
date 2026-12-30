@@ -33,6 +33,22 @@ ENERGY_UPDATE_INTERVAL = timedelta(hours=1)
 # Static data cache refresh (polls between full refreshes; ~1 hour at 300s interval)
 STATIC_REFRESH_INTERVAL_POLLS = 12
 
+# Weekly heating schedules, read only. One request per weekday per thermostat, so
+# they have their own slow timer: 28 requests a day per thermostat at 6 hours.
+SCHEDULE_UPDATE_INTERVAL = timedelta(hours=6)
+# Next attempt after a schedule couldn't be read, or polling was paused
+SCHEDULE_RETRY_INTERVAL = timedelta(minutes=30)
+# Refresh button presses within this many seconds share one schedule fetch
+SCHEDULE_REFRESH_COOLDOWN = 60
+
+# Day names the schedule endpoint takes, in date.weekday() order
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+# Scheduled setpoints outside this range (Celsius) aren't temperatures the
+# thermostat can hold, so the value means something else and is not shown
+SCHEDULE_MIN_TEMP_C = 5.0
+SCHEDULE_MAX_TEMP_C = 40.0
+
 # Rate limit backoff
 RATE_LIMIT_INITIAL_BACKOFF = timedelta(minutes=2)
 RATE_LIMIT_MAX_BACKOFF = timedelta(minutes=16)
@@ -64,6 +80,8 @@ DEFAULT_MODEL = "DITRA-HEAT-E-WiFi"
 
 # Attributes
 ATTR_GROUP_NAME = "group_name"
+ATTR_SCHEDULE = "schedule"
+ATTR_SCHEDULE_UPDATED = "schedule_updated"
 
 # Modes
 MODE_AUTO = "auto"

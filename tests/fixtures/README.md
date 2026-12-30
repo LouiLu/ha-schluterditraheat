@@ -8,6 +8,7 @@ cloud API in integration tests.
 | `attributes_rs1.json` | Recorded from a DITRA-HEAT-E-RS1 (`GET /device/{id}/attribute`). Contains no identifying data. |
 | `locations.json`, `devices.json`, `groups.json`, `consumption_hourly.json` | Recorded from the same account; ids, names, the postal code and the device identifier are replaced with placeholders, and the consumption history is trimmed to three hours. |
 | `location_mode.json`, `location_mode_set.json` | Recorded `GET`/`POST /location/{id}/mode` responses, ids replaced. |
+| `schedule_day.json` | **Invented, not recorded.** Follows the documented `{time, value, type}` and 8 periods; the time format, the `type` values and the unused periods are guesses. Replace it with a recorded response when one is available. |
 | `login.json` | Reconstructed in the shape the client parses (login isn't captured by the request path). |
 
 When the API changes, re-record `attributes_rs1.json` from the debug log

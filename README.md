@@ -16,6 +16,7 @@ Tested with the **DITRA-HEAT-E-RS1** thermostat. Other models using the same clo
 - **Home/Away for the whole home** — switch every thermostat at a location between Home and Away at once, like the Schluter app; useful with presence detection
 - **Energy dashboard** — consumption imported into long-term statistics, backfilled with about a month of history on first setup, plus the electricity price from the Schluter app for cost tracking
 - **Live readings** — heating output, power draw and Wi-Fi signal
+- **Heating schedule** — see the weekly schedule set in the Schluter app as a calendar, along with the next change and its temperature (read-only)
 - **Safety** — GFCI and thermostat fault sensors
 - **Thermostat settings** — Keypad, Early start, Backlight and Away setpoint, named as in the Schluter app
 - **Device metadata** — model, firmware and hardware version, and serial number on the device page
@@ -59,6 +60,9 @@ Each thermostat appears as a device named after its room:
 | Heating Output | Sensor | Current heating output percentage (0–100%) |
 | Temperature | Sensor | The temperature the thermostat is regulating to (floor or air, per its sensor mode); the same reading as the climate entity, as a sensor so Home Assistant keeps long-term statistics for it |
 | Power | Sensor | Instantaneous power draw in watts — full connected load while heating, 0 when idle (the cable switches on and off rather than modulating) |
+| Heating schedule | Calendar | The weekly schedule from the Schluter app, one event per period titled with its setpoint (read-only) |
+| Next schedule change | Sensor | When the schedule next changes the setpoint; the whole week is in the `schedule` attribute for dashboards |
+| Next scheduled temperature | Sensor | The setpoint it changes to |
 | GFCI Status | Binary sensor | Ground fault detection (problem) |
 | Fault | Binary sensor | On when the thermostat reports a fault; the raw code is in the `error_code` attribute (problem) |
 | Wi-Fi Signal | Sensor | Signal strength in dBm (diagnostic) |
@@ -76,6 +80,8 @@ The Fault, Wi-Fi and configuration entities are only created when the thermostat
 - *Away* switches the thermostat to its **Away setpoint**; choosing *None* restores the previous temperature.
 - *Frost protection* keeps the floor just warm enough to prevent freezing.
 - Only one preset is active at a time. Leaving *Away* never turns heating on by itself.
+
+**Heating schedule:** the schedule is shown whatever the thermostat's mode, but only *Auto* follows it. Times are taken to be in Home Assistant's time zone, so set it to the thermostat's. To change the schedule, use the Schluter app; it's re-read about every 6 hours, or when you press **Refresh**. If it can't be read, or is in a format the integration doesn't understand, the sensors show *unknown*, the calendar is empty, and everything else keeps working.
 
 The Wi-Fi reading is the raw dBm value; the Schluter app shows the same reading as a five-level scale.
 
@@ -103,6 +109,7 @@ Add it via **Settings → Dashboards → Energy → Add consumption**, where it 
 The thermostat's cloud backend enforces request limits and publishes its remaining budget in `X-RateLimit-*` response headers on every call. This integration:
 
 - Polls every **300 seconds** by default, the minimum cadence the backend's OEM (Sinopé) asks integrators to respect. (Static data such as device lists is refreshed roughly hourly; the fast path only fetches thermostat state.)
+- Reads heating schedules every **6 hours** (one request per weekday per thermostat), and holds off while polling is paused by a limit.
 - Reads the rate-limit headers on every response and **defers the next poll** automatically when the remaining budget runs low, resuming normal cadence once it recovers.
 - Recognizes the backend's JSON error codes (which it returns instead of HTTP 429): a daily-cap hit (`ACCDAYREQMAX`) pauses polling until midnight, an expired session (`USRSESSEXP`) re-authenticates transparently, and login/session limits are surfaced clearly.
 
@@ -110,7 +117,7 @@ The thermostat's cloud backend enforces request limits and publishes its remaini
 
 Your Schluter account allows a limited number of logged-in sessions at once, shared by the Schluter app, the website and this integration. The integration keeps a single session and logs it out when Home Assistant stops or the integration is reloaded or removed. If the account still reports too many sessions, the integration retries setup on its own rather than asking for your password again. Signing out of schluterditraheat.com in browsers you no longer use frees sessions sooner.
 
-Because the scheduled poll is 300 seconds, a change made on the thermostat itself or in the Schluter phone app can take up to five minutes to appear in Home Assistant. Rather than make every installation poll faster than Sinopé asks, each thermostat exposes a **Refresh** button that forces an immediate poll — press it (or call `button.press` from an automation) when you want state right now. One press refreshes every thermostat on the account, and rapid presses are coalesced so the button cannot be used to hammer the API.
+Because the scheduled poll is 300 seconds, a change made on the thermostat itself or in the Schluter phone app can take up to five minutes to appear in Home Assistant. Rather than make every installation poll faster than Sinopé asks, each thermostat exposes a **Refresh** button that forces an immediate poll — press it (or call `button.press` from an automation) when you want state right now. One press refreshes every thermostat on the account, including heating schedules (at most once a minute), and rapid presses are coalesced so the button cannot be used to hammer the API.
 
 ## Troubleshooting
 
@@ -128,7 +135,7 @@ logger:
 
 This integration supports monitoring and basic control. The following are **not** currently supported:
 
-- Managing or editing heating schedules (schedules configured in the Schluter app are respected in Auto mode)
+- Editing heating schedules (they are shown read-only; change them in the Schluter app)
 - Changing the air/floor sensor mode
 - Firmware updates
 - Adding or removing thermostats (requires reloading the integration)

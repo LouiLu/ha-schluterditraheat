@@ -131,3 +131,32 @@ class EnergyStats:
             "last_error": self.last_error,
             "rows_imported_last_run": dict(self.rows_imported),
         }
+
+
+@dataclass
+class ScheduleStats:
+    """Outcome of the heating-schedule reads since setup."""
+
+    runs: int = 0
+    last_run: str | None = None
+    last_skipped_reason: str | None = None
+    last_error: dict[str, str] | None = None
+
+    def note_skipped(self, reason: str) -> None:
+        self.last_skipped_reason = reason
+
+    def note_run(self) -> None:
+        self.runs += 1
+        self.last_run = _utcnow_iso()
+        self.last_skipped_reason = None
+
+    def note_error(self, err: BaseException) -> None:
+        self.last_error = describe_error(err)
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "runs": self.runs,
+            "last_run": self.last_run,
+            "last_skipped_reason": self.last_skipped_reason,
+            "last_error": self.last_error,
+        }
